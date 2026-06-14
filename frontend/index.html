@@ -5,168 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>图书馆座位预约系统</title>
   <link rel="stylesheet" href="css/style.css">
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8fafc; color: #1e293b; line-height: 1.6; }
-    .page { display: none; padding: 24px 0; }
-    .page.active { display: block; animation: fadeIn 0.25s ease; }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-    
-    .header { background: #fff; border-bottom: 1px solid #e2e8f0; position: sticky; top: 0; z-index: 100; }
-    .header-content { max-width: 1200px; margin: 0 auto; padding: 0 24px; height: 64px; display: flex; align-items: center; justify-content: space-between; }
-    .logo { font-size: 1.25rem; font-weight: 700; color: #2563eb; margin: 0; }
-    .nav { display: flex; gap: 8px; }
-    .nav-link { padding: 8px 16px; border-radius: 8px; color: #64748b; text-decoration: none; font-weight: 500; transition: all 0.15s; }
-    .nav-link:hover { background: #f1f5f9; color: #2563eb; }
-    .nav-link.active { background: #eff6ff; color: #2563eb; }
-    .user-info { display: flex; align-items: center; gap: 12px; }
-    .user-info span { color: #64748b; }
-    
-    .main { max-width: 1200px; margin: 0 auto; padding: 0 24px; min-height: calc(100vh - 64px); }
-    
-    .btn { padding: 10px 20px; border: none; border-radius: 8px; font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: all 0.15s; }
-    .btn-primary { background: #2563eb; color: #fff; }
-    .btn-primary:hover { background: #1d4ed8; }
-    .btn-secondary { background: #e2e8f0; color: #475569; }
-    .btn-secondary:hover { background: #cbd5e1; }
-    .btn-small { padding: 6px 12px; font-size: 0.75rem; }
-    .btn-block { width: 100%; }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    
-    .form-group { margin-bottom: 16px; }
-    .form-group label { display: block; margin-bottom: 6px; font-weight: 500; color: #374151; }
-    .form-group input, .form-group select { width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 0.875rem; transition: border-color 0.15s; }
-    .form-group input:focus, .form-group select:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1); }
-    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    
-    .login-container { min-height: calc(100vh - 64px); display: flex; align-items: center; justify-content: center; }
-    .login-card { background: #fff; padding: 40px; border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); width: 100%; max-width: 400px; }
-    .login-card h2 { text-align: center; margin-bottom: 24px; color: #1e293b; }
-    .login-tips { margin-top: 24px; padding: 16px; background: #f1f5f9; border-radius: 8px; font-size: 0.875rem; color: #64748b; }
-    .login-tips p { margin: 4px 0; }
-    
-    .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }
-    .page-header h2 { font-size: 1.75rem; font-weight: 700; color: #1e293b; }
-    
-    .stats-bar { display: flex; gap: 16px; flex-wrap: wrap; }
-    .stat-item { background: #fff; padding: 12px 20px; border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
-    .stat-item .stat-label { font-size: 0.75rem; color: #64748b; }
-    .stat-item .stat-value { font-size: 1.25rem; font-weight: 700; color: #2563eb; }
-    
-    .room-tabs { display: flex; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; }
-    .room-tab { padding: 10px 20px; border: 2px solid #e2e8f0; background: #fff; border-radius: 8px; cursor: pointer; font-weight: 500; color: #64748b; transition: all 0.15s; }
-    .room-tab:hover { border-color: #2563eb; color: #2563eb; }
-    .room-tab.active { background: #2563eb; color: #fff; border-color: #2563eb; }
-    
-    .seat-map-container { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
-    .legend { background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); min-width: 200px; }
-    .legend-item { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 0.875rem; color: #374151; }
-    .seat-indicator { width: 20px; height: 20px; border-radius: 4px; border: 2px solid #e2e8f0; }
-    .seat-indicator.available { background: #10b981; border-color: #10b981; }
-    .seat-indicator.reserved { background: #f59e0b; border-color: #f59e0b; }
-    .seat-indicator.in_use { background: #ef4444; border-color: #ef4444; }
-    .seat-indicator.temporary_leave { background: #8b5cf6; border-color: #8b5cf6; }
-    .seat-indicator.closed { background: #6b7280; border-color: #6b7280; }
-    .seat-type { width: 20px; height: 20px; border-radius: 4px; }
-    .seat-type.normal { background: #6b7280; }
-    .seat-type.window { background: #3b82f6; }
-    .seat-type.power { background: #eab308; }
-    .seat-type.private { background: #8b5cf6; }
-    .legend-divider { height: 1px; background: #e2e8f0; margin: 16px 0; }
-    
-    .seat-map-wrapper { flex: 1; min-width: 400px; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
-    .seat-map { display: grid; gap: 12px; justify-content: center; }
-    .seat { width: 70px; height: 70px; border-radius: 8px; border: 2px solid #e2e8f0; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s; position: relative; background: #fff; }
-    .seat:hover { transform: translateY(-2px); box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
-    .seat .seat-number { font-weight: 700; font-size: 0.875rem; color: #1e293b; }
-    .seat .seat-type-icon { font-size: 0.75rem; margin-top: 2px; }
-    .seat.available { background: #ecfdf5; border-color: #10b981; }
-    .seat.available .seat-number { color: #059669; }
-    .seat.reserved { background: #fffbeb; border-color: #f59e0b; }
-    .seat.reserved .seat-number { color: #d97706; }
-    .seat.in_use { background: #fef2f2; border-color: #ef4444; }
-    .seat.in_use .seat-number { color: #dc2626; }
-    .seat.temporary_leave { background: #f5f3ff; border-color: #8b5cf6; }
-    .seat.temporary_leave .seat-number { color: #7c3aed; }
-    .seat.closed { background: #f3f4f6; border-color: #6b7280; cursor: not-allowed; opacity: 0.6; }
-    .seat.closed .seat-number { color: #6b7280; }
-    .seat.window { border-left: 4px solid #3b82f6; }
-    .seat.power::after { content: '⚡'; position: absolute; top: 4px; right: 4px; font-size: 10px; }
-    .seat.private { border-style: dashed; }
-    
-    .time-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; margin-bottom: 20px; }
-    .time-slot { padding: 12px; border: 2px solid #e2e8f0; border-radius: 8px; text-align: center; cursor: pointer; font-size: 0.875rem; transition: all 0.15s; }
-    .time-slot:hover { border-color: #2563eb; }
-    .time-slot.selected { background: #2563eb; color: #fff; border-color: #2563eb; }
-    .time-slot.past { opacity: 0.5; cursor: not-allowed; background: #f3f4f6; }
-    
-    .toast { position: fixed; top: 80px; right: 24px; min-width: 300px; background: #fff; border-radius: 12px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); display: none; z-index: 1000; overflow: hidden; border-left: 4px solid #2563eb; }
-    .toast.success { border-left-color: #10b981; }
-    .toast.error { border-left-color: #ef4444; }
-    .toast.warning { border-left-color: #f59e0b; }
-    .toast.info { border-left-color: #3b82f6; }
-    
-    .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 2000; align-items: center; justify-content: center; }
-    .modal-content { background: #fff; border-radius: 16px; padding: 32px; max-width: 500px; width: 90%; max-height: 80vh; overflow-y: auto; position: relative; }
-    .close-modal { position: absolute; top: 16px; right: 16px; font-size: 24px; cursor: pointer; color: #64748b; }
-    
-    .checkin-container { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 32px; }
-    .qr-section { background: #fff; padding: 32px; border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); text-align: center; }
-    .qr-code { width: 200px; height: 200px; margin: 0 auto 20px; background: #f8fafc; border-radius: 12px; display: flex; align-items: center; justify-content: center; border: 2px dashed #cbd5e1; }
-    .qr-placeholder .qr-icon { font-size: 48px; margin-bottom: 8px; }
-    .qr-sub { font-size: 0.75rem; color: #94a3b8; }
-    
-    .reservation-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); border-left: 4px solid #2563eb; }
-    .reservation-card.checked_in { border-left-color: #10b981; }
-    .reservation-card.reserved { border-left-color: #f59e0b; }
-    .reservation-card.completed { border-left-color: #6b7280; }
-    .reservation-card.violation { border-left-color: #ef4444; }
-    
-    .profile-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 32px; }
-    .stat-card { background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); text-align: center; }
-    .stat-card .stat-value { font-size: 2rem; font-weight: 700; color: #2563eb; margin-bottom: 8px; }
-    .stat-card .stat-label { color: #64748b; font-size: 0.875rem; }
-    
-    .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 2px solid #e2e8f0; }
-    .tab-btn { padding: 12px 20px; background: none; border: none; cursor: pointer; font-weight: 500; color: #64748b; border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all 0.15s; }
-    .tab-btn.active { color: #2563eb; border-bottom-color: #2563eb; }
-    
-    .data-table { width: 100%; border-collapse: collapse; }
-    .data-table th, .data-table td { padding: 12px; text-align: left; border-bottom: 1px solid #e2e8f0; }
-    .data-table th { background: #f8fafc; font-weight: 600; color: #374151; }
-    .data-table tr:hover { background: #f8fafc; }
-    
-    .heatmap-container { overflow-x: auto; }
-    .heatmap-grid { display: grid; gap: 2px; margin-top: 16px; }
-    .heatmap-cell { padding: 12px; text-align: center; border-radius: 4px; font-size: 0.75rem; min-width: 80px; }
-    .heatmap-cell.level-0 { background: #f0fdf4; }
-    .heatmap-cell.level-1 { background: #bbf7d0; }
-    .heatmap-cell.level-2 { background: #86efac; }
-    .heatmap-cell.level-3 { background: #4ade80; }
-    .heatmap-cell.level-4 { background: #22c55e; }
-    .heatmap-cell.level-5 { background: #16a34a; color: #fff; }
-    
-    .peak-list { display: flex; flex-direction: column; gap: 8px; }
-    .peak-item { display: flex; align-items: center; gap: 16px; background: #fff; padding: 12px 20px; border-radius: 8px; }
-    .peak-time { width: 120px; font-weight: 500; color: #374151; }
-    .peak-bar { flex: 1; height: 24px; background: #f1f5f9; border-radius: 12px; overflow: hidden; }
-    .peak-bar-fill { height: 100%; background: linear-gradient(90deg, #86efac, #22c55e, #f59e0b, #ef4444); transition: width 0.3s; }
-    .peak-level { width: 60px; text-align: right; font-weight: 500; }
-    .peak-level.high { color: #ef4444; }
-    .peak-level.medium { color: #f59e0b; }
-    .peak-level.low { color: #10b981; }
-    
-    .empty-state { text-align: center; padding: 48px; color: #64748b; }
-    
-    @media (max-width: 768px) {
-      .seat-map-container { flex-direction: column; }
-      .seat-map-wrapper { min-width: 100%; }
-      .checkin-container { grid-template-columns: 1fr; }
-      .form-row { grid-template-columns: 1fr; }
-      .seat { width: 50px; height: 50px; }
-      .seat .seat-number { font-size: 0.75rem; }
-    }
-  </style>
 </head>
 <body>
   <div id="app">
@@ -176,33 +14,67 @@
         <nav class="nav" id="nav">
           <a href="#" data-page="login" class="nav-link active">登录</a>
         </nav>
-        <div class="user-info" id="userInfo" style="display: none;">
-          <span id="userName"></span>
-          <button id="logoutBtn" class="btn btn-small">退出</button>
+        <div class="user-info" id="userInfo">
+          <div class="user-avatar" id="userAvatar">U</div>
+          <span class="user-name" id="userName">用户</span>
+          <span class="user-dropdown-arrow">▼</span>
+          <div class="user-dropdown" id="userDropdown">
+            <div class="user-dropdown-header">
+              <div class="dropdown-user-name" id="dropdownUserName">用户名</div>
+              <div class="dropdown-user-role" id="dropdownUserRole">角色</div>
+            </div>
+            <ul class="user-dropdown-menu">
+              <li>
+                <button class="dropdown-item" data-action="profile">
+                  <span class="dropdown-item-icon">👤</span>
+                  个人中心
+                </button>
+              </li>
+              <li>
+                <button class="dropdown-item" data-action="reservations">
+                  <span class="dropdown-item-icon">📅</span>
+                  我的预约
+                </button>
+              </li>
+              <li>
+                <button class="dropdown-item danger" data-action="logout">
+                  <span class="dropdown-item-icon">🚪</span>
+                  退出登录
+                </button>
+              </li>
+            </ul>
+          </div>
         </div>
       </div>
     </header>
 
     <main class="main">
       <div id="page-login" class="page active">
-        <div class="login-container">
-          <div class="login-card">
-            <h2>用户登录</h2>
-            <form id="loginForm">
-              <div class="form-group">
-                <label>用户名</label>
-                <input type="text" id="username" placeholder="请输入用户名" required>
+        <div class="login-page-wrapper">
+          <div class="login-bg-decoration"></div>
+          <div class="login-container">
+            <div class="login-card">
+              <div class="login-header">
+                <div class="login-logo">📚</div>
+                <h2 class="login-title">图书馆座位预约</h2>
+                <p class="login-subtitle">欢迎回来，请登录您的账号</p>
               </div>
-              <div class="form-group">
-                <label>密码</label>
-                <input type="password" id="password" placeholder="请输入密码" required>
+              <form id="loginForm" class="login-form">
+                <div class="form-group">
+                  <label>用户名</label>
+                  <input type="text" id="username" placeholder="请输入用户名" required>
+                </div>
+                <div class="form-group">
+                  <label>密码</label>
+                  <input type="password" id="password" placeholder="请输入密码" required>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block">登 录</button>
+              </form>
+              <div class="login-tips">
+                <p><strong>测试账号：</strong></p>
+                <p>管理员：admin / admin123</p>
+                <p>普通用户：user1 / 123456</p>
               </div>
-              <button type="submit" class="btn btn-primary btn-block">登录</button>
-            </form>
-            <div class="login-tips">
-              <p>测试账号：</p>
-              <p>管理员：admin / admin123</p>
-              <p>普通用户：user1 / 123456</p>
             </div>
           </div>
         </div>
@@ -213,9 +85,9 @@
           <h2>座位地图</h2>
           <div class="stats-bar" id="statsBar"></div>
         </div>
-        
+
         <div class="room-tabs" id="roomTabs"></div>
-        
+
         <div class="seat-map-container">
           <div class="legend">
             <div class="legend-item"><span class="seat-indicator available"></span> 空闲</div>
@@ -244,7 +116,7 @@
         <div class="page-header">
           <h2>预约座位</h2>
         </div>
-        
+
         <div class="reserve-form">
           <div class="form-row">
             <div class="form-group">
@@ -282,7 +154,7 @@
           <div class="qr-section">
             <div class="qr-code" id="qrCode">
               <div class="qr-placeholder">
-                <div class="qr-icon">📱</div>
+                <span class="qr-icon">📱</span>
                 <p>扫码签到模拟</p>
                 <p class="qr-sub">或手动输入信息签到</p>
               </div>
@@ -322,14 +194,17 @@
 
         <div class="profile-stats">
           <div class="stat-card">
+            <div class="stat-icon primary">📚</div>
             <div class="stat-value" id="statWeek">0</div>
             <div class="stat-label">本周使用(小时)</div>
           </div>
           <div class="stat-card">
+            <div class="stat-icon success">📅</div>
             <div class="stat-value" id="statMonth">0</div>
             <div class="stat-label">本月使用(小时)</div>
           </div>
           <div class="stat-card">
+            <div class="stat-icon warning">🏆</div>
             <div class="stat-value" id="statTotal">0</div>
             <div class="stat-label">累计使用(小时)</div>
           </div>

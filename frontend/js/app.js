@@ -23,6 +23,11 @@ const SEAT_STATUS_MAP = {
   closed: { label: '维修中', color: '#6b7280' }
 };
 
+const ROLE_MAP = {
+  admin: '管理员',
+  user: '普通用户'
+};
+
 function getToken() {
   return localStorage.getItem('library_token');
 }
@@ -115,18 +120,17 @@ function showToast(message, type = 'info') {
       <div class="toast-title">${type === 'success' ? '成功' : type === 'error' ? '错误' : type === 'warning' ? '警告' : '提示'}</div>
       <div class="toast-message">${message}</div>
     </div>
-    <button class="toast-close" onclick="this.parentElement.remove()">×</button>
+    <button class="toast-close" onclick="this.parentElement.classList.remove('visible')">×</button>
   `;
   
-  toast.className = `toast ${type}`;
-  toast.style.display = 'flex';
+  toast.className = `toast ${type} visible`;
 
   if (toastTimeout) {
     clearTimeout(toastTimeout);
   }
 
   toastTimeout = setTimeout(() => {
-    toast.style.display = 'none';
+    toast.classList.remove('visible');
   }, 3000);
 }
 
@@ -149,14 +153,14 @@ function showModal(content) {
   const modalBody = document.getElementById('modalBody');
   if (modal && modalBody) {
     modalBody.innerHTML = content;
-    modal.style.display = 'flex';
+    modal.classList.add('visible');
   }
 }
 
 function hideModal() {
   const modal = document.getElementById('modal');
   if (modal) {
-    modal.style.display = 'none';
+    modal.classList.remove('visible');
   }
 }
 
@@ -219,19 +223,69 @@ function logout() {
   removeUser();
   stopPolling();
   showToast('已退出登录', 'info');
+  closeUserDropdown();
   updateNavigation();
   navigateTo('login');
 }
 
-function initLogoutButton() {
-  const logoutBtn = document.getElementById('logoutBtn');
-  if (logoutBtn) {
-    logoutBtn.addEventListener('click', logout);
+/* ========================================
+ * 3. 用户下拉菜单模块
+ * ======================================== */
+
+function initUserDropdown() {
+  const userInfo = document.getElementById('userInfo');
+  if (!userInfo) return;
+
+  userInfo.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (userInfo.classList.contains('visible')) {
+      userInfo.classList.toggle('open');
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!userInfo.contains(e.target)) {
+      userInfo.classList.remove('open');
+    }
+  });
+
+  const dropdown = document.getElementById('userDropdown');
+  if (dropdown) {
+    dropdown.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const item = e.target.closest('[data-action]');
+      if (!item) return;
+      
+      const action = item.dataset.action;
+      handleDropdownAction(action);
+    });
+  }
+}
+
+function closeUserDropdown() {
+  const userInfo = document.getElementById('userInfo');
+  if (userInfo) {
+    userInfo.classList.remove('open');
+  }
+}
+
+function handleDropdownAction(action) {
+  closeUserDropdown();
+  switch (action) {
+    case 'profile':
+      navigateTo('profile');
+      break;
+    case 'reservations':
+      navigateTo('profile');
+      break;
+    case 'logout':
+      logout();
+      break;
   }
 }
 
 /* ========================================
- * 3. 页面导航模块
+ * 4. 页面导航模块
  * ======================================== */
 
 let currentPage = 'login';
@@ -250,6 +304,9 @@ function updateNavigation() {
   const nav = document.getElementById('nav');
   const userInfo = document.getElementById('userInfo');
   const userName = document.getElementById('userName');
+  const userAvatar = document.getElementById('userAvatar');
+  const dropdownUserName = document.getElementById('dropdownUserName');
+  const dropdownUserRole = document.getElementById('dropdownUserRole');
 
   if (!nav) return;
 
@@ -270,9 +327,16 @@ function updateNavigation() {
       });
     });
 
-    if (userInfo && userName) {
+    if (userInfo && userName && userAvatar) {
       userName.textContent = user.name;
-      userInfo.style.display = 'flex';
+      userAvatar.textContent = user.name ? user.name.charAt(0).toUpperCase() : 'U';
+      if (dropdownUserName) {
+        dropdownUserName.textContent = user.name;
+      }
+      if (dropdownUserRole) {
+        dropdownUserRole.textContent = ROLE_MAP[user.role] || user.role;
+      }
+      userInfo.classList.add('visible');
     }
   } else {
     nav.innerHTML = '<a href="#" data-page="login" class="nav-link active">登录</a>';
@@ -284,7 +348,7 @@ function updateNavigation() {
       });
     }
     if (userInfo) {
-      userInfo.style.display = 'none';
+      userInfo.classList.remove('visible');
     }
   }
 }
@@ -306,7 +370,14 @@ function navigateTo(page) {
     }
   });
 
+  if (page === 'login') {
+    document.body.classList.add('login-active');
+  } else {
+    document.body.classList.remove('login-active');
+  }
+
   currentPage = page;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
   loadPageData(page);
 }
 
@@ -340,7 +411,7 @@ function loadPageData(page) {
 }
 
 /* ========================================
- * 4. 座位地图模块
+ * 5. 座位地图模块
  * ======================================== */
 
 let currentRoomId = null;
@@ -386,20 +457,16 @@ async function renderSeats(roomId) {
       return;
     }
 
-    seatMap.style.gridTemplateColumns = `repeat(${room.cols}, minmax(60px, 80px))`;
     seatMap.style.setProperty('--seat-cols', room.cols);
+    seatMap.dataset.cols = room.cols;
 
     seatMap.innerHTML = seats.map(seat => {
-      const typeClass = seat.type === 'window' ? 'seat-window' : 
-                        seat.type === 'power' ? 'seat-power' : 
-                        seat.type === 'private' ? 'seat-private' : '';
-      const typeIcon = SEAT_TYPE_MAP[seat.type]?.icon || '';
+      const typeClass = seat.type || 'normal';
+      const statusClass = seat.status || 'available';
       
       return `
-        <div class="seat seat-${seat.status} ${typeClass}" data-seat-id="${seat.id}">
-          ${typeIcon ? `<span class="seat-type-icon">${typeIcon}</span>` : ''}
+        <div class="seat ${statusClass} ${typeClass}" data-seat-id="${seat.id}">
           <span class="seat-number">${escapeHtml(seat.seat_code)}</span>
-          <span class="seat-label">${SEAT_TYPE_MAP[seat.type]?.label || ''}</span>
         </div>
       `;
     }).join('');
@@ -422,20 +489,21 @@ function showSeatDetail(seat) {
   const statusInfo = SEAT_STATUS_MAP[seat.status];
   const typeInfo = SEAT_TYPE_MAP[seat.type];
   const room = rooms.find(r => r.id === seat.room_id);
+  const statusClass = seat.status;
 
   const content = `
-    <h3>座位详情 - ${escapeHtml(seat.seat_code)}</h3>
-    <div class="seat-detail" style="margin-top: 16px;">
-      <p style="margin-bottom: 8px;"><strong>所属自习室：</strong>${escapeHtml(room?.name || '未知')}</p>
-      <p style="margin-bottom: 8px;"><strong>座位类型：</strong>${typeInfo?.icon || ''} ${typeInfo?.label || '普通座'}</p>
-      <p style="margin-bottom: 8px;"><strong>当前状态：</strong><span style="color: ${statusInfo?.color}">${statusInfo?.label || '未知'}</span></p>
-      <p style="margin-bottom: 8px;"><strong>位置：</strong>第${seat.row_pos}排，第${seat.col_pos}列</p>
+    <h3 class="modal-title">座位详情 - ${escapeHtml(seat.seat_code)}</h3>
+    <div class="seat-detail">
+      <p class="detail-row"><strong>所属自习室：</strong>${escapeHtml(room?.name || '未知')}</p>
+      <p class="detail-row"><strong>座位类型：</strong>${typeInfo?.icon || ''} ${typeInfo?.label || '普通座'}</p>
+      <p class="detail-row"><strong>当前状态：</strong><span class="status-badge ${statusClass}">${statusInfo?.label || '未知'}</span></p>
+      <p class="detail-row"><strong>位置：</strong>第${seat.row_pos}排，第${seat.col_pos}列</p>
       ${seat.current_reservation ? `
-        <p style="margin-bottom: 8px;"><strong>预约人：</strong>${seat.current_reservation.user_id ? '已被预约' : '-'}</p>
-        <p style="margin-bottom: 8px;"><strong>预约时段：</strong>${seat.current_reservation.start_time} - ${seat.current_reservation.end_time}</p>
+        <p class="detail-row"><strong>预约人：</strong>${seat.current_reservation.user_id ? '已被预约' : '-'}</p>
+        <p class="detail-row"><strong>预约时段：</strong>${seat.current_reservation.start_time} - ${seat.current_reservation.end_time}</p>
       ` : ''}
     </div>
-    <div style="margin-top: 24px; display: flex; gap: 12px;">
+    <div class="modal-actions">
       <button class="btn btn-primary" onclick="toggleFavorite(${seat.id})">
         ${isFavorite(seat.id) ? '取消收藏' : '⭐ 收藏座位'}
       </button>
@@ -518,27 +586,27 @@ async function loadSeatStats() {
 
     statsBar.innerHTML = `
       <div class="seat-stat-item">
-        <div class="seat-stat-color" style="background: #10b981;"></div>
+        <div class="seat-stat-color available-color"></div>
         <span class="seat-stat-label">空闲座位</span>
         <span class="seat-stat-value">${totalAvailable}/${totalSeats}</span>
       </div>
       <div class="seat-stat-item">
-        <div class="seat-stat-color" style="background: #6b7280;"></div>
+        <div class="seat-stat-color normal-color"></div>
         <span class="seat-stat-label">普通座</span>
         <span class="seat-stat-value">${byType.normal}</span>
       </div>
       <div class="seat-stat-item">
-        <div class="seat-stat-color" style="background: #3b82f6;"></div>
+        <div class="seat-stat-color window-color"></div>
         <span class="seat-stat-label">靠窗座</span>
         <span class="seat-stat-value">${byType.window}</span>
       </div>
       <div class="seat-stat-item">
-        <div class="seat-stat-color" style="background: #eab308;"></div>
+        <div class="seat-stat-color power-color"></div>
         <span class="seat-stat-label">电源座</span>
         <span class="seat-stat-value">${byType.power}</span>
       </div>
       <div class="seat-stat-item">
-        <div class="seat-stat-color" style="background: #8b5cf6;"></div>
+        <div class="seat-stat-color private-color"></div>
         <span class="seat-stat-label">独立隔间</span>
         <span class="seat-stat-value">${byType.private}</span>
       </div>
@@ -564,19 +632,26 @@ async function loadPeakForecast() {
         <div class="peak-item">
           <span class="peak-time">${item.label}</span>
           <div class="peak-bar">
-            <div class="peak-fill ${colorClass}" style="width: ${item.usageRate}"></div>
+            <div class="peak-fill ${colorClass}"></div>
           </div>
           <span class="peak-rate">${item.usageRate}</span>
         </div>
       `;
     }).join('');
+
+    forecast.forEach((item, index) => {
+      const fillEl = peakList.querySelectorAll('.peak-fill')[index];
+      if (fillEl) {
+        fillEl.style.width = item.usageRate;
+      }
+    });
   } catch (error) {
     console.error('加载高峰预测失败:', error);
   }
 }
 
 /* ========================================
- * 5. 预约模块
+ * 6. 预约模块
  * ======================================== */
 
 let selectedTimeSlots = [];
@@ -737,23 +812,23 @@ function initReserveButton() {
 
 function showReservationSuccess(slot) {
   const content = `
-    <div style="text-align: center;">
-      <div style="font-size: 48px; margin-bottom: 16px;">🎉</div>
+    <div class="success-modal">
+      <div class="success-icon">🎉</div>
       <h3>预约成功！</h3>
-      <p style="margin: 16px 0;">请在预约开始后15分钟内完成签到</p>
-      <div style="background: #f8fafc; padding: 16px; border-radius: 8px; margin: 16px 0;">
-        <p style="margin-bottom: 8px;"><strong>预约时段：</strong>${slot.start} - ${slot.end}</p>
-        <p style="margin-bottom: 8px;"><strong>验证码：</strong><span style="font-size: 24px; font-weight: bold; color: #2563eb;">将在签到时显示</span></p>
+      <p class="success-desc">请在预约开始后15分钟内完成签到</p>
+      <div class="success-info-box">
+        <p class="info-row"><strong>预约时段：</strong>${slot.start} - ${slot.end}</p>
+        <p class="info-row"><strong>验证码：</strong><span class="code-text">将在签到时显示</span></p>
       </div>
-      <p style="color: #64748b; font-size: 14px;">验证码可在"签到签离"页面查看</p>
-      <button class="btn btn-primary" style="margin-top: 16px;" onclick="hideModal()">知道了</button>
+      <p class="success-tip">验证码可在"签到签离"页面查看</p>
+      <button class="btn btn-primary" onclick="hideModal()">知道了</button>
     </div>
   `;
   showModal(content);
 }
 
 /* ========================================
- * 6. 签到签离模块
+ * 7. 签到签离模块
  * ======================================== */
 
 async function loadPendingReservations() {
@@ -844,7 +919,7 @@ async function loadCurrentReservations() {
             ${r.verification_code ? `
             <div class="booking-info">
               <span class="booking-info-label">验证码：</span>
-              <span class="booking-info-value" style="font-weight: bold; color: #2563eb;">${r.verification_code}</span>
+              <span class="booking-info-value code-text">${r.verification_code}</span>
             </div>
             ` : ''}
           </div>
@@ -859,17 +934,15 @@ async function loadCurrentReservations() {
 
 function showCheckinInfo(reservationId, seatCode, verificationCode) {
   const content = `
-    <div style="text-align: center;">
+    <div class="checkin-modal">
       <h3>签到信息</h3>
-      <div style="margin: 24px 0;">
-        <div style="background: #f8fafc; padding: 24px; border-radius: 12px;">
-          <p style="margin-bottom: 12px;"><strong>座位编号</strong></p>
-          <p style="font-size: 32px; font-weight: bold; color: #2563eb; margin-bottom: 16px;">${escapeHtml(seatCode)}</p>
-          <p style="margin-bottom: 12px;"><strong>验证码</strong></p>
-          <p style="font-size: 36px; font-weight: bold; color: #10b981; letter-spacing: 8px;">${verificationCode}</p>
-        </div>
-        <p style="color: #64748b; margin-top: 16px;">请在签到签离页面输入以上信息完成签到</p>
+      <div class="checkin-info-box">
+        <p class="info-row"><strong>座位编号</strong></p>
+        <p class="seat-code-display">${escapeHtml(seatCode)}</p>
+        <p class="info-row"><strong>验证码</strong></p>
+        <p class="verification-code-display">${verificationCode}</p>
       </div>
+      <p class="checkin-tip">请在签到签离页面输入以上信息完成签到</p>
       <button class="btn btn-primary" onclick="hideModal()">知道了</button>
     </div>
   `;
@@ -971,7 +1044,7 @@ async function cancelReservation(reservationId) {
 }
 
 /* ========================================
- * 7. 个人中心模块
+ * 8. 个人中心模块
  * ======================================== */
 
 let currentReservationTab = 'current';
@@ -994,11 +1067,18 @@ async function loadUsageStats() {
         <div class="habit-bar-item">
           <span class="habit-bar-label">${time.start_time}</span>
           <div class="habit-bar-track">
-            <div class="habit-bar-fill" style="width: ${(time.count / maxCount * 100)}%"></div>
+            <div class="habit-bar-fill"></div>
           </div>
           <span class="habit-bar-value">${time.count}次</span>
         </div>
       `).join('');
+
+      setTimeout(() => {
+        const fills = habitTimes.querySelectorAll('.habit-bar-fill');
+        stats.favoriteTimes.forEach((time, i) => {
+          if (fills[i]) fills[i].style.width = (time.count / maxCount * 100) + '%';
+        });
+      }, 50);
     } else {
       habitTimes.innerHTML = '<p class="text-muted">暂无数据</p>';
     }
@@ -1009,11 +1089,18 @@ async function loadUsageStats() {
         <div class="habit-bar-item">
           <span class="habit-bar-label">${escapeHtml(room.room_name)}</span>
           <div class="habit-bar-track">
-            <div class="habit-bar-fill" style="width: ${(room.count / maxCount * 100)}%"></div>
+            <div class="habit-bar-fill"></div>
           </div>
           <span class="habit-bar-value">${room.count}次</span>
         </div>
       `).join('');
+
+      setTimeout(() => {
+        const fills = habitRooms.querySelectorAll('.habit-bar-fill');
+        stats.favoriteRooms.forEach((room, i) => {
+          if (fills[i]) fills[i].style.width = (room.count / maxCount * 100) + '%';
+        });
+      }, 50);
     } else {
       habitRooms.innerHTML = '<p class="text-muted">暂无数据</p>';
     }
@@ -1150,7 +1237,7 @@ function initProfileTabs() {
 }
 
 /* ========================================
- * 8. 管理后台模块
+ * 9. 管理后台模块
  * ======================================== */
 
 let currentAdminTab = 'seats';
@@ -1367,7 +1454,7 @@ async function loadUsageReport() {
     const slots = Object.keys(rooms[0]?.bySlot || {});
 
     let html = `
-      <h3 style="margin-bottom: 16px;">${date} 使用率报表</h3>
+      <h3 class="report-title">${date} 使用率报表</h3>
       <div class="heatmap-grid">
     `;
 
@@ -1405,12 +1492,12 @@ async function loadUsageReport() {
       <div class="heatmap-legend">
         <span>使用率：</span>
         <div class="heatmap-legend-colors">
-          <div class="heatmap-legend-color" style="background: var(--bg-tertiary);"></div>
-          <div class="heatmap-legend-color" style="background: rgba(37, 99, 235, 0.2);"></div>
-          <div class="heatmap-legend-color" style="background: rgba(37, 99, 235, 0.4);"></div>
-          <div class="heatmap-legend-color" style="background: rgba(37, 99, 235, 0.6);"></div>
-          <div class="heatmap-legend-color" style="background: rgba(37, 99, 235, 0.8);"></div>
-          <div class="heatmap-legend-color" style="background: rgba(37, 99, 235, 1);"></div>
+          <div class="heatmap-legend-color level-0"></div>
+          <div class="heatmap-legend-color level-1"></div>
+          <div class="heatmap-legend-color level-2"></div>
+          <div class="heatmap-legend-color level-3"></div>
+          <div class="heatmap-legend-color level-4"></div>
+          <div class="heatmap-legend-color level-5"></div>
         </div>
         <span>高</span>
       </div>
@@ -1460,7 +1547,7 @@ function initExportButton() {
 }
 
 /* ========================================
- * 9. 初始化与轮询
+ * 10. 初始化与轮询
  * ======================================== */
 
 function startPolling() {
@@ -1507,7 +1594,7 @@ function init() {
 
   updateNavigation();
   initLoginForm();
-  initLogoutButton();
+  initUserDropdown();
   initReserveButton();
   initCheckinButton();
   initProfileTabs();

@@ -1,0 +1,12 @@
+{
+  "name": "frontend",
+  "version": "1.0.0",
+  "description": "图书馆座位预约系统前端",
+  "main": "index.html",
+  "scripts": {
+    "start": "http-server -p 3464 -c-1"
+  },
+  "dependencies": {
+    "http-server": "^14.1.1"
+  }
+}

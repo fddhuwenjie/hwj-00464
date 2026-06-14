@@ -91,7 +91,7 @@ function initDatabase() {
         date TEXT NOT NULL,
         start_time TEXT NOT NULL,
         end_time TEXT NOT NULL,
-        duration_minutes INTEGER NOT NULL,
+        duration_minutes INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY (user_id) REFERENCES users(id)
       )`);
 

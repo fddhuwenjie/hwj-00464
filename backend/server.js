@@ -81,6 +81,26 @@ function isSlotPast(startTime) {
   return false;
 }
 
+function computeDurationMinutes(checkInTime, date, startTime, endTime) {
+  const checkIn = moment(checkInTime);
+  const end = moment(`${date} ${endTime}`);
+  let duration = null;
+  if (checkIn.isValid() && end.isValid()) {
+    duration = end.diff(checkIn, 'minutes');
+  }
+  if (duration === null || isNaN(duration) || duration <= 0) {
+    const start = moment(startTime, 'HH:mm');
+    const fallbackEnd = moment(endTime, 'HH:mm');
+    if (start.isValid() && fallbackEnd.isValid()) {
+      duration = fallbackEnd.diff(start, 'minutes');
+    }
+  }
+  if (duration === null || isNaN(duration) || duration <= 0) {
+    duration = 60;
+  }
+  return Math.max(duration, 1);
+}
+
 app.post('/api/auth/login', (req, res) => {
   const { username, password } = req.body;
   db.get('SELECT * FROM users WHERE username = ?', [username], async (err, user) => {
@@ -422,7 +442,16 @@ app.post('/api/reservations/:id/checkout', authenticateToken, (req, res) => {
 
       const checkOutTime = moment();
       const checkInTime = moment(reservation.check_in_time);
-      const duration = checkOutTime.diff(checkInTime, 'minutes');
+      let duration = checkInTime.isValid() ? checkOutTime.diff(checkInTime, 'minutes') : NaN;
+      if (!duration || isNaN(duration) || duration <= 0) {
+        duration = computeDurationMinutes(
+          reservation.check_in_time,
+          reservation.date,
+          reservation.start_time,
+          reservation.end_time
+        );
+      }
+      duration = Math.max(duration, 1);
 
       db.run(
         'UPDATE reservations SET status = "completed", check_out_time = ? WHERE id = ?',
@@ -807,18 +836,22 @@ async function startServer() {
       const today = moment().format('YYYY-MM-DD');
       const currentTime = now.format('HH:mm');
       db.all(
-        'SELECT * FROM reservations WHERE status = "checked_in" AND date = ? AND end_time <= ?',
+        'SELECT * FROM reservations WHERE status = "checked_in" AND date = ? AND end_time <= ? AND check_in_time IS NOT NULL',
         [today, currentTime],
         (err, reservations) => {
           if (err) return;
           reservations.forEach(r => {
-            const checkIn = moment(r.check_in_time);
+            const duration = computeDurationMinutes(
+              r.check_in_time,
+              r.date,
+              r.start_time,
+              r.end_time
+            );
             const endTime = moment(`${r.date} ${r.end_time}`);
-            const duration = endTime.diff(checkIn, 'minutes');
             db.run('UPDATE reservations SET status = "completed", check_out_time = ? WHERE id = ?',
               [endTime.format('YYYY-MM-DD HH:mm:ss'), r.id]);
             db.run('INSERT INTO usage_history (user_id, seat_id, room_id, date, start_time, end_time, duration_minutes) VALUES (?, ?, ?, ?, ?, ?, ?)',
-              [r.user_id, r.seat_id, r.room_id, r.date, r.start_time, r.end_time, Math.max(duration, 1)]);
+              [r.user_id, r.seat_id, r.room_id, r.date, r.start_time, r.end_time, duration]);
           });
         }
       );

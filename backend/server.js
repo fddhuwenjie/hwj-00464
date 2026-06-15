@@ -72,9 +72,10 @@ function getTodayReservationsCount(userId) {
   });
 }
 
-function isSlotPast(startTime) {
+function isSlotPast(startTime, date) {
   const now = moment();
-  const slotTime = moment(startTime, 'HH:mm');
+  const slotDate = date || moment().format('YYYY-MM-DD');
+  const slotTime = moment(`${slotDate} ${startTime}`, 'YYYY-MM-DD HH:mm');
   if (slotTime.isBefore(now)) {
     return true;
   }
@@ -98,7 +99,8 @@ function computeDurationMinutes(checkInTime, date, startTime, endTime) {
   if (duration === null || isNaN(duration) || duration <= 0) {
     duration = 60;
   }
-  return Math.max(duration, 1);
+  const result = Math.max(duration, 1);
+  return isNaN(result) || result === null || result <= 0 ? 60 : result;
 }
 
 app.post('/api/auth/login', (req, res) => {
@@ -236,10 +238,11 @@ app.get('/api/seats/stats', (req, res) => {
 });
 
 app.get('/api/timeslots', (req, res) => {
+  const { date } = req.query;
   const slots = generateTimeSlots().map(slot => {
     return {
       ...slot,
-      isPast: isSlotPast(slot.start)
+      isPast: isSlotPast(slot.start, date)
     };
   });
   res.json(slots);
@@ -249,7 +252,7 @@ app.post('/api/reservations', authenticateToken, async (req, res) => {
   const { seatId, roomId, date, startTime, endTime } = req.body;
   const userId = req.user.id;
 
-  if (isSlotPast(startTime)) {
+  if (isSlotPast(startTime, date)) {
     return res.status(400).json({ error: '不能预约已过去的时段' });
   }
 
@@ -461,7 +464,7 @@ app.post('/api/reservations/:id/checkout', authenticateToken, (req, res) => {
           
           db.run(
             'INSERT INTO usage_history (user_id, seat_id, room_id, date, start_time, end_time, duration_minutes) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [userId, reservation.seat_id, reservation.room_id, reservation.date, reservation.start_time, reservation.end_time, Math.max(duration, 1)],
+            [userId, reservation.seat_id, reservation.room_id, reservation.date, reservation.start_time, reservation.end_time, Math.max(duration, 1) || 60],
             (err) => {
               if (err) return res.status(500).json({ error: '服务器错误' });
               res.json({ message: '签离成功' });
@@ -851,7 +854,7 @@ async function startServer() {
             db.run('UPDATE reservations SET status = "completed", check_out_time = ? WHERE id = ?',
               [endTime.format('YYYY-MM-DD HH:mm:ss'), r.id]);
             db.run('INSERT INTO usage_history (user_id, seat_id, room_id, date, start_time, end_time, duration_minutes) VALUES (?, ?, ?, ?, ?, ?, ?)',
-              [r.user_id, r.seat_id, r.room_id, r.date, r.start_time, r.end_time, duration]);
+              [r.user_id, r.seat_id, r.room_id, r.date, r.start_time, r.end_time, Math.max(duration, 1) || 60]);
           });
         }
       );

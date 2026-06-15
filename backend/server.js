@@ -47,26 +47,26 @@ function requireAdmin(req, res, next) {
 function checkViolationBan(userId) {
   return new Promise((resolve, reject) => {
     const weekStart = moment().startOf('week').format('YYYY-MM-DD');
-    db.all(
+    db.get(
       'SELECT COUNT(*) as count FROM violations WHERE user_id = ? AND date >= ?',
       [userId, weekStart],
-      (err, rows) => {
+      (err, row) => {
         if (err) reject(err);
-        resolve(rows[0].count >= 3);
+        resolve(row ? row.count >= 3 : false);
       }
     );
   });
 }
 
-function getTodayReservationsCount(userId) {
+function getTodayReservationsCount(userId, date) {
   return new Promise((resolve, reject) => {
-    const today = moment().format('YYYY-MM-DD');
-    db.all(
+    const queryDate = date || moment().format('YYYY-MM-DD');
+    db.get(
       'SELECT COUNT(*) as count FROM reservations WHERE user_id = ? AND date = ? AND status != "cancelled" AND status != "violation"',
-      [userId, today],
-      (err, rows) => {
+      [userId, queryDate],
+      (err, row) => {
         if (err) reject(err);
-        resolve(rows[0].count);
+        resolve(row ? row.count : 0);
       }
     );
   });
@@ -256,35 +256,49 @@ app.post('/api/reservations', authenticateToken, async (req, res) => {
     return res.status(400).json({ error: '不能预约已过去的时段' });
   }
 
-  const banned = await checkViolationBan(userId);
-  if (banned) {
-    return res.status(400).json({ error: '本周违约次数已达3次，禁止预约' });
-  }
+  try {
+    const banned = await checkViolationBan(userId);
+    if (banned) {
+      return res.status(400).json({ error: '本周违约次数已达3次，禁止预约' });
+    }
 
-  const todayCount = await getTodayReservationsCount(userId);
-  if (todayCount >= 3) {
-    return res.status(400).json({ error: '每人每天最多预约3个时段' });
+    const todayCount = await getTodayReservationsCount(userId, date);
+    if (todayCount >= 3) {
+      return res.status(400).json({ error: '每人每天最多预约3个时段' });
+    }
+  } catch (err) {
+    console.error('预约前置检查错误:', err);
+    return res.status(500).json({ error: '服务器错误' });
   }
 
   db.get(
     'SELECT * FROM seats WHERE id = ? AND is_closed = 0',
     [seatId],
     (err, seat) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+        console.error('预约错误[查询座位]:', err);
+        return res.status(500).json({ error: '服务器错误' });
+      }
       if (!seat) return res.status(400).json({ error: '座位不存在或已关闭' });
 
       db.get(
         'SELECT * FROM reservations WHERE seat_id = ? AND date = ? AND start_time = ? AND status IN ("reserved", "checked_in")',
         [seatId, date, startTime],
         (err, existing) => {
-          if (err) return res.status(500).json({ error: '服务器错误' });
+          if (err) {
+            console.error('预约错误[查询重复]:', err);
+            return res.status(500).json({ error: '服务器错误' });
+          }
           if (existing) return res.status(400).json({ error: '该时段已被预约' });
 
           db.get(
             'SELECT * FROM reservations WHERE user_id = ? AND date = ? AND start_time = ? AND status IN ("reserved", "checked_in")',
             [userId, date, startTime],
             (err, conflict) => {
-              if (err) return res.status(500).json({ error: '服务器错误' });
+              if (err) {
+                console.error('预约错误[查询冲突]:', err);
+                return res.status(500).json({ error: '服务器错误' });
+              }
               if (conflict) return res.status(400).json({ error: '您已预约了该时段的其他座位' });
 
               const verificationCode = Math.floor(1000 + Math.random() * 9000).toString();
@@ -293,7 +307,10 @@ app.post('/api/reservations', authenticateToken, async (req, res) => {
                 'INSERT INTO reservations (user_id, seat_id, room_id, date, start_time, end_time, verification_code) VALUES (?, ?, ?, ?, ?, ?, ?)',
                 [userId, seatId, roomId, date, startTime, endTime, verificationCode],
                 function(err) {
-                  if (err) return res.status(500).json({ error: '服务器错误' });
+                  if (err) {
+                    console.error('预约错误[插入]:', err);
+                    return res.status(500).json({ error: '服务器错误' });
+                  }
                   res.json({
                     id: this.lastID,
                     verificationCode,

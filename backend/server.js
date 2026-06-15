@@ -12,6 +12,14 @@ const JWT_SECRET = 'library-secret-key-2024';
 app.use(cors());
 app.use(express.json());
 
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[未处理的Promise拒绝]', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[未捕获的异常]', err.message, err.stack);
+});
+
 const db = getDb();
 
 function generateTimeSlots() {
@@ -106,7 +114,10 @@ function computeDurationMinutes(checkInTime, date, startTime, endTime) {
 app.post('/api/auth/login', (req, res) => {
   const { username, password } = req.body;
   db.get('SELECT * FROM users WHERE username = ?', [username], async (err, user) => {
-    if (err) return res.status(500).json({ error: '服务器错误' });
+    if (err) {
+      console.error('[登录错误] 查询用户失败:', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
     if (!user) return res.status(400).json({ error: '用户名或密码错误' });
     if (user.is_blacklisted) return res.status(403).json({ error: '您已被列入黑名单，禁止预约' });
 
@@ -134,7 +145,10 @@ app.post('/api/auth/login', (req, res) => {
 
 app.get('/api/rooms', (req, res) => {
   db.all('SELECT * FROM rooms', (err, rooms) => {
-    if (err) return res.status(500).json({ error: '服务器错误' });
+    if (err) {
+      console.error('[房间列表错误] 查询房间失败:', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
     res.json(rooms);
   });
 });
@@ -144,7 +158,10 @@ app.get('/api/seats/:roomId', (req, res) => {
   const { date, time } = req.query;
   
   db.all('SELECT * FROM seats WHERE room_id = ? ORDER BY row_pos, col_pos', [roomId], (err, seats) => {
-    if (err) return res.status(500).json({ error: '服务器错误' });
+    if (err) {
+      console.error('[座位列表错误] 查询座位失败:', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
     
     const queryDate = date || moment().format('YYYY-MM-DD');
     const queryTime = time || moment().format('HH:mm');
@@ -153,7 +170,10 @@ app.get('/api/seats/:roomId', (req, res) => {
       'SELECT * FROM reservations WHERE room_id = ? AND date = ? AND start_time <= ? AND end_time > ?',
       [roomId, queryDate, queryTime, queryTime],
       (err, reservations) => {
-        if (err) return res.status(500).json({ error: '服务器错误' });
+        if (err) {
+          console.error('[座位列表错误] 查询预约失败:', err.message, err.stack);
+          return res.status(500).json({ error: '服务器错误' });
+        }
         
         const reservationMap = {};
         reservations.forEach(r => {
@@ -189,20 +209,29 @@ app.get('/api/seats/stats', (req, res) => {
   const queryTime = time || moment().format('HH:mm');
   
   db.all('SELECT * FROM rooms', (err, rooms) => {
-    if (err) return res.status(500).json({ error: '服务器错误' });
+    if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
     
     const result = {};
     let completed = 0;
     
     rooms.forEach(room => {
       db.all('SELECT * FROM seats WHERE room_id = ?', [room.id], (err, seats) => {
-        if (err) return res.status(500).json({ error: '服务器错误' });
+        if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
         
         db.all(
           'SELECT * FROM reservations WHERE room_id = ? AND date = ? AND start_time <= ? AND end_time > ?',
           [room.id, queryDate, queryTime, queryTime],
           (err, reservations) => {
-            if (err) return res.status(500).json({ error: '服务器错误' });
+            if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
             
             const resMap = {};
             reservations.forEach(r => {
@@ -267,7 +296,7 @@ app.post('/api/reservations', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: '每人每天最多预约3个时段' });
     }
   } catch (err) {
-    console.error('预约前置检查错误:', err);
+    console.error('[预约错误] 前置检查失败:', err.message, err.stack);
     return res.status(500).json({ error: '服务器错误' });
   }
 
@@ -276,7 +305,7 @@ app.post('/api/reservations', authenticateToken, async (req, res) => {
     [seatId],
     (err, seat) => {
       if (err) {
-        console.error('预约错误[查询座位]:', err);
+        console.error('[预约错误] 查询座位失败:', err.message, err.stack);
         return res.status(500).json({ error: '服务器错误' });
       }
       if (!seat) return res.status(400).json({ error: '座位不存在或已关闭' });
@@ -286,7 +315,7 @@ app.post('/api/reservations', authenticateToken, async (req, res) => {
         [seatId, date, startTime],
         (err, existing) => {
           if (err) {
-            console.error('预约错误[查询重复]:', err);
+            console.error('[预约错误] 查询重复预约失败:', err.message, err.stack);
             return res.status(500).json({ error: '服务器错误' });
           }
           if (existing) return res.status(400).json({ error: '该时段已被预约' });
@@ -296,19 +325,20 @@ app.post('/api/reservations', authenticateToken, async (req, res) => {
             [userId, date, startTime],
             (err, conflict) => {
               if (err) {
-                console.error('预约错误[查询冲突]:', err);
+                console.error('[预约错误] 查询冲突预约失败:', err.message, err.stack);
                 return res.status(500).json({ error: '服务器错误' });
               }
               if (conflict) return res.status(400).json({ error: '您已预约了该时段的其他座位' });
 
               const verificationCode = Math.floor(1000 + Math.random() * 9000).toString();
+              const createdAt = moment().format('YYYY-MM-DD HH:mm:ss');
 
               db.run(
-                'INSERT INTO reservations (user_id, seat_id, room_id, date, start_time, end_time, verification_code) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                [userId, seatId, roomId, date, startTime, endTime, verificationCode],
+                'INSERT INTO reservations (user_id, seat_id, room_id, date, start_time, end_time, verification_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                [userId, seatId, roomId, date, startTime, endTime, verificationCode, createdAt],
                 function(err) {
                   if (err) {
-                    console.error('预约错误[插入]:', err);
+                    console.error('[预约错误] 插入预约失败:', err.message, err.stack);
                     return res.status(500).json({ error: '服务器错误' });
                   }
                   res.json({
@@ -339,7 +369,10 @@ app.get('/api/reservations/my', authenticateToken, (req, res) => {
      ORDER BY r.date DESC, r.start_time DESC`,
     [userId],
     (err, rows) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       
       const current = [];
       const history = [];
@@ -366,7 +399,10 @@ app.post('/api/reservations/:id/checkin', authenticateToken, (req, res) => {
     'SELECT r.*, s.seat_code FROM reservations r JOIN seats s ON r.seat_id = s.id WHERE r.id = ? AND r.user_id = ?',
     [id, userId],
     (err, reservation) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       if (!reservation) return res.status(404).json({ error: '预约不存在' });
       if (reservation.status !== 'reserved') return res.status(400).json({ error: '该预约状态不允许签到' });
       
@@ -392,7 +428,10 @@ app.post('/api/reservations/:id/checkin', authenticateToken, (req, res) => {
         'UPDATE reservations SET status = "checked_in", check_in_time = ? WHERE id = ?',
         [moment().format('YYYY-MM-DD HH:mm:ss'), id],
         (err) => {
-          if (err) return res.status(500).json({ error: '服务器错误' });
+          if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
           res.json({ message: '签到成功' });
         }
       );
@@ -408,7 +447,10 @@ app.post('/api/reservations/:id/temporary-leave', authenticateToken, (req, res) 
     'SELECT * FROM reservations WHERE id = ? AND user_id = ?',
     [id, userId],
     (err, reservation) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       if (!reservation) return res.status(404).json({ error: '预约不存在' });
       if (reservation.status !== 'checked_in') return res.status(400).json({ error: '请先签到' });
 
@@ -416,7 +458,10 @@ app.post('/api/reservations/:id/temporary-leave', authenticateToken, (req, res) 
         'UPDATE reservations SET temporary_leave_time = ? WHERE id = ?',
         [moment().format('YYYY-MM-DD HH:mm:ss'), id],
         (err) => {
-          if (err) return res.status(500).json({ error: '服务器错误' });
+          if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
           res.json({ message: '暂离成功，请在30分钟内返回' });
         }
       );
@@ -432,7 +477,10 @@ app.post('/api/reservations/:id/return', authenticateToken, (req, res) => {
     'SELECT * FROM reservations WHERE id = ? AND user_id = ?',
     [id, userId],
     (err, reservation) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       if (!reservation) return res.status(404).json({ error: '预约不存在' });
       if (!reservation.temporary_leave_time) return res.status(400).json({ error: '未处于暂离状态' });
 
@@ -440,7 +488,10 @@ app.post('/api/reservations/:id/return', authenticateToken, (req, res) => {
         'UPDATE reservations SET temporary_leave_time = NULL WHERE id = ?',
         [id],
         (err) => {
-          if (err) return res.status(500).json({ error: '服务器错误' });
+          if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
           res.json({ message: '返回成功' });
         }
       );
@@ -456,7 +507,10 @@ app.post('/api/reservations/:id/checkout', authenticateToken, (req, res) => {
     'SELECT * FROM reservations WHERE id = ? AND user_id = ?',
     [id, userId],
     (err, reservation) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       if (!reservation) return res.status(404).json({ error: '预约不存在' });
       if (reservation.status !== 'checked_in') return res.status(400).json({ error: '请先签到' });
 
@@ -477,13 +531,19 @@ app.post('/api/reservations/:id/checkout', authenticateToken, (req, res) => {
         'UPDATE reservations SET status = "completed", check_out_time = ? WHERE id = ?',
         [checkOutTime.format('YYYY-MM-DD HH:mm:ss'), id],
         (err) => {
-          if (err) return res.status(500).json({ error: '服务器错误' });
+          if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
           
           db.run(
             'INSERT INTO usage_history (user_id, seat_id, room_id, date, start_time, end_time, duration_minutes) VALUES (?, ?, ?, ?, ?, ?, ?)',
             [userId, reservation.seat_id, reservation.room_id, reservation.date, reservation.start_time, reservation.end_time, Math.max(duration, 1) || 60],
             (err) => {
-              if (err) return res.status(500).json({ error: '服务器错误' });
+              if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
               res.json({ message: '签离成功' });
             }
           );
@@ -501,7 +561,10 @@ app.post('/api/reservations/:id/cancel', authenticateToken, (req, res) => {
     'SELECT * FROM reservations WHERE id = ? AND user_id = ?',
     [id, userId],
     (err, reservation) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       if (!reservation) return res.status(404).json({ error: '预约不存在' });
       if (reservation.status !== 'reserved') return res.status(400).json({ error: '该状态无法取消' });
 
@@ -509,7 +572,10 @@ app.post('/api/reservations/:id/cancel', authenticateToken, (req, res) => {
         'UPDATE reservations SET status = "cancelled" WHERE id = ?',
         [id],
         (err) => {
-          if (err) return res.status(500).json({ error: '服务器错误' });
+          if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
           res.json({ message: '取消成功' });
         }
       );
@@ -523,7 +589,10 @@ app.get('/api/violations/my', authenticateToken, (req, res) => {
     'SELECT v.*, r.date as reservation_date, r.start_time, s.seat_code FROM violations v LEFT JOIN reservations r ON v.reservation_id = r.id LEFT JOIN seats s ON r.seat_id = s.id WHERE v.user_id = ? ORDER BY v.date DESC',
     [userId],
     (err, rows) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       res.json(rows);
     }
   );
@@ -535,7 +604,10 @@ app.get('/api/favorites', authenticateToken, (req, res) => {
     'SELECT f.*, s.seat_code, s.type, rm.name as room_name, rm.id as room_id FROM favorites f JOIN seats s ON f.seat_id = s.id JOIN rooms rm ON s.room_id = rm.id WHERE f.user_id = ? ORDER BY f.created_at DESC',
     [userId],
     (err, rows) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       res.json(rows);
     }
   );
@@ -544,12 +616,16 @@ app.get('/api/favorites', authenticateToken, (req, res) => {
 app.post('/api/favorites', authenticateToken, (req, res) => {
   const { seatId } = req.body;
   const userId = req.user.id;
+  const createdAt = moment().format('YYYY-MM-DD HH:mm:ss');
 
   db.run(
-    'INSERT OR IGNORE INTO favorites (user_id, seat_id) VALUES (?, ?)',
-    [userId, seatId],
+    'INSERT OR IGNORE INTO favorites (user_id, seat_id, created_at) VALUES (?, ?, ?)',
+    [userId, seatId, createdAt],
     function(err) {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       res.json({ message: '收藏成功' });
     }
   );
@@ -563,7 +639,10 @@ app.delete('/api/favorites/:seatId', authenticateToken, (req, res) => {
     'DELETE FROM favorites WHERE user_id = ? AND seat_id = ?',
     [userId, seatId],
     (err) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       res.json({ message: '取消收藏成功' });
     }
   );
@@ -578,31 +657,46 @@ app.get('/api/usage/stats', authenticateToken, (req, res) => {
     'SELECT COALESCE(SUM(duration_minutes), 0) as total FROM usage_history WHERE user_id = ?',
     [userId],
     (err, totalRow) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       
       db.get(
         'SELECT COALESCE(SUM(duration_minutes), 0) as week FROM usage_history WHERE user_id = ? AND date >= ?',
         [userId, weekStart],
         (err, weekRow) => {
-          if (err) return res.status(500).json({ error: '服务器错误' });
+          if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
           
           db.get(
             'SELECT COALESCE(SUM(duration_minutes), 0) as month FROM usage_history WHERE user_id = ? AND date >= ?',
             [userId, monthStart],
             (err, monthRow) => {
-              if (err) return res.status(500).json({ error: '服务器错误' });
+              if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
               
               db.all(
                 'SELECT start_time, COUNT(*) as count FROM reservations WHERE user_id = ? AND status = "completed" GROUP BY start_time ORDER BY count DESC LIMIT 3',
                 [userId],
                 (err, timeHabits) => {
-                  if (err) return res.status(500).json({ error: '服务器错误' });
+                  if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
                   
                   db.all(
                     'SELECT room_id, rm.name as room_name, COUNT(*) as count FROM reservations r JOIN rooms rm ON r.room_id = rm.id WHERE user_id = ? AND status = "completed" GROUP BY room_id ORDER BY count DESC LIMIT 3',
                     [userId],
                     (err, roomHabits) => {
-                      if (err) return res.status(500).json({ error: '服务器错误' });
+                      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
                       
                       res.json({
                         totalMinutes: totalRow.total,
@@ -633,7 +727,10 @@ app.get('/api/peak-forecast', (req, res) => {
      AND status IN ('checked_in', 'completed')
      GROUP BY date, start_time`,
     (err, rows) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       
       const slotCounts = {};
       slots.forEach(slot => {
@@ -673,7 +770,10 @@ app.get('/api/admin/seats', authenticateToken, requireAdmin, (req, res) => {
   db.all(
     'SELECT s.*, rm.name as room_name FROM seats s JOIN rooms rm ON s.room_id = rm.id ORDER BY rm.id, s.seat_code',
     (err, rows) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       res.json(rows);
     }
   );
@@ -682,12 +782,18 @@ app.get('/api/admin/seats', authenticateToken, requireAdmin, (req, res) => {
 app.put('/api/admin/seats/:id/toggle-close', authenticateToken, requireAdmin, (req, res) => {
   const { id } = req.params;
   db.get('SELECT * FROM seats WHERE id = ?', [id], (err, seat) => {
-    if (err) return res.status(500).json({ error: '服务器错误' });
+    if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
     if (!seat) return res.status(404).json({ error: '座位不存在' });
     
     const newStatus = seat.is_closed ? 0 : 1;
     db.run('UPDATE seats SET is_closed = ? WHERE id = ?', [newStatus, id], (err) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       res.json({ message: newStatus ? '座位已关闭' : '座位已开放', is_closed: newStatus });
     });
   });
@@ -697,7 +803,10 @@ app.get('/api/admin/users', authenticateToken, requireAdmin, (req, res) => {
   db.all(
     'SELECT u.*, (SELECT COUNT(*) FROM violations v WHERE v.user_id = u.id) as violation_count FROM users u WHERE role = "user" ORDER BY u.id',
     (err, rows) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       res.json(rows);
     }
   );
@@ -708,14 +817,20 @@ app.put('/api/admin/users/:id/toggle-blacklist', authenticateToken, requireAdmin
   const { reason } = req.body;
   
   db.get('SELECT * FROM users WHERE id = ?', [id], (err, user) => {
-    if (err) return res.status(500).json({ error: '服务器错误' });
+    if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
     if (!user) return res.status(404).json({ error: '用户不存在' });
     
     const newStatus = user.is_blacklisted ? 0 : 1;
     const newReason = newStatus ? (reason || '管理员操作') : null;
     
     db.run('UPDATE users SET is_blacklisted = ?, blacklist_reason = ? WHERE id = ?', [newStatus, newReason, id], (err) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       res.json({ message: newStatus ? '已加入黑名单' : '已移出黑名单', is_blacklisted: newStatus });
     });
   });
@@ -726,7 +841,10 @@ app.get('/api/admin/reports/usage', authenticateToken, requireAdmin, (req, res) 
   const queryDate = date || moment().format('YYYY-MM-DD');
   
   db.all('SELECT * FROM rooms', (err, rooms) => {
-    if (err) return res.status(500).json({ error: '服务器错误' });
+    if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
     
     const slots = generateTimeSlots();
     const result = {};
@@ -744,10 +862,16 @@ app.get('/api/admin/reports/usage', authenticateToken, requireAdmin, (req, res) 
           'SELECT COUNT(*) as count FROM reservations WHERE room_id = ? AND date = ? AND start_time = ? AND status IN ("reserved", "checked_in", "completed")',
           [room.id, queryDate, slot.start],
           (err, row) => {
-            if (err) return res.status(500).json({ error: '服务器错误' });
+            if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
             
             db.get('SELECT COUNT(*) as total FROM seats WHERE room_id = ?', [room.id], (err, totalRow) => {
-              if (err) return res.status(500).json({ error: '服务器错误' });
+              if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
               
               const total = totalRow.total;
               const used = row.count;
@@ -790,7 +914,10 @@ app.get('/api/admin/export/reservations', authenticateToken, requireAdmin, (req,
      ORDER BY r.created_at`,
     [queryDate],
     (err, rows) => {
-      if (err) return res.status(500).json({ error: '服务器错误' });
+      if (err) {
+      console.error('[数据库错误]', err.message, err.stack);
+      return res.status(500).json({ error: '服务器错误' });
+    }
       
       const statusMap = {
         'reserved': '已预约',
@@ -816,6 +943,13 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', time: new Date().toISOString() });
 });
 
+app.use((err, req, res, next) => {
+  console.error('[全局错误处理]', err.message, err.stack);
+  if (!res.headersSent) {
+    res.status(500).json({ error: '服务器错误' });
+  }
+});
+
 async function startServer() {
   try {
     await initDatabase();
@@ -827,13 +961,21 @@ async function startServer() {
       db.all(
         'SELECT * FROM reservations WHERE status = "reserved"',
         (err, reservations) => {
-          if (err) return;
+          if (err) {
+            console.error('[定时任务错误] 查询待签到预约失败:', err.message, err.stack);
+            return;
+          }
           reservations.forEach(r => {
             const createdAt = moment(r.created_at);
             if (now.diff(createdAt, 'minutes') > 15) {
-              db.run('UPDATE reservations SET status = "violation" WHERE id = ?', [r.id]);
+              db.run('UPDATE reservations SET status = "violation" WHERE id = ?', [r.id], (err) => {
+                if (err) console.error('[定时任务错误] 更新预约状态失败:', err.message);
+              });
               db.run('INSERT INTO violations (user_id, reservation_id, reason, date) VALUES (?, ?, ?, ?)',
-                [r.user_id, r.id, '预约后15分钟未签到', moment().format('YYYY-MM-DD')]);
+                [r.user_id, r.id, '预约后15分钟未签到', moment().format('YYYY-MM-DD')],
+                (err) => {
+                  if (err) console.error('[定时任务错误] 插入违约记录失败:', err.message);
+                });
             }
           });
         }
@@ -842,12 +984,18 @@ async function startServer() {
       db.all(
         'SELECT * FROM reservations WHERE status = "checked_in" AND temporary_leave_time IS NOT NULL',
         (err, reservations) => {
-          if (err) return;
+          if (err) {
+            console.error('[定时任务错误] 查询暂离预约失败:', err.message, err.stack);
+            return;
+          }
           reservations.forEach(r => {
             const leaveTime = moment(r.temporary_leave_time);
             if (now.diff(leaveTime, 'minutes') > 30) {
               db.run('UPDATE reservations SET status = "completed", temporary_leave_time = NULL, check_out_time = ? WHERE id = ?',
-                [now.format('YYYY-MM-DD HH:mm:ss'), r.id]);
+                [now.format('YYYY-MM-DD HH:mm:ss'), r.id],
+                (err) => {
+                  if (err) console.error('[定时任务错误] 更新暂离预约状态失败:', err.message);
+                });
             }
           });
         }
@@ -859,7 +1007,10 @@ async function startServer() {
         'SELECT * FROM reservations WHERE status = "checked_in" AND date = ? AND end_time <= ? AND check_in_time IS NOT NULL',
         [today, currentTime],
         (err, reservations) => {
-          if (err) return;
+          if (err) {
+            console.error('[定时任务错误] 查询到期预约失败:', err.message, err.stack);
+            return;
+          }
           reservations.forEach(r => {
             const duration = computeDurationMinutes(
               r.check_in_time,
@@ -869,9 +1020,15 @@ async function startServer() {
             );
             const endTime = moment(`${r.date} ${r.end_time}`);
             db.run('UPDATE reservations SET status = "completed", check_out_time = ? WHERE id = ?',
-              [endTime.format('YYYY-MM-DD HH:mm:ss'), r.id]);
+              [endTime.format('YYYY-MM-DD HH:mm:ss'), r.id],
+              (err) => {
+                if (err) console.error('[定时任务错误] 更新到期预约状态失败:', err.message);
+              });
             db.run('INSERT INTO usage_history (user_id, seat_id, room_id, date, start_time, end_time, duration_minutes) VALUES (?, ?, ?, ?, ?, ?, ?)',
-              [r.user_id, r.seat_id, r.room_id, r.date, r.start_time, r.end_time, Math.max(duration, 1) || 60]);
+              [r.user_id, r.seat_id, r.room_id, r.date, r.start_time, r.end_time, Math.max(duration, 1) || 60],
+              (err) => {
+                if (err) console.error('[定时任务错误] 插入使用记录失败:', err.message);
+              });
           });
         }
       );

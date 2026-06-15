@@ -144,7 +144,7 @@ function seedData() {
         }
         stmtSeat.finalize();
 
-        const stmtUser = db.prepare('INSERT INTO users (username, password, name, student_id, phone, role) VALUES (?, ?, ?, ?, ?, ?)');
+        const stmtUser = db.prepare('INSERT INTO users (username, password, name, student_id, phone, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
         const users = [
           { username: 'admin', password: 'admin123', name: '管理员', student_id: 'ADMIN001', role: 'admin' },
           { username: 'user1', password: '123456', name: '张三', student_id: '2024001', role: 'user' },
@@ -158,14 +158,15 @@ function seedData() {
           { username: 'user9', password: '123456', name: '冯十一', student_id: '2024009', role: 'user' }
         ];
 
+        const userCreatedAt = now.format('YYYY-MM-DD HH:mm:ss');
         users.forEach(u => {
           const hashed = bcrypt.hashSync(u.password, 8);
-          stmtUser.run(u.username, hashed, u.name, u.student_id, `138${Math.floor(Math.random() * 100000000)}`, u.role);
+          stmtUser.run(u.username, hashed, u.name, u.student_id, `138${Math.floor(Math.random() * 100000000)}`, u.role, userCreatedAt);
         });
         stmtUser.finalize();
 
         const timeSlots = ['09:00-10:00', '10:00-11:00', '11:00-12:00', '14:00-15:00', '15:00-16:00', '16:00-17:00', '18:00-19:00', '19:00-20:00', '20:00-21:00'];
-        const stmtRes = db.prepare('INSERT INTO reservations (user_id, seat_id, room_id, date, start_time, end_time, status, verification_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        const stmtRes = db.prepare('INSERT INTO reservations (user_id, seat_id, room_id, date, start_time, end_time, status, verification_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
         
         let reservationId = 1;
         
@@ -188,16 +189,22 @@ function seedData() {
             status = 'violation';
           }
           
-          const info = stmtRes.run(userId, seatId, roomId, today, start, end, status, code);
-          
-          if (status === 'checked_in' && checkIn) {
-            db.run('UPDATE reservations SET check_in_time = ? WHERE id = ?', [checkIn, info.lastID]);
-          }
-          
-          if (i === 2) {
-            db.run('INSERT INTO violations (user_id, reservation_id, reason, date, penalty_weeks) VALUES (?, ?, ?, ?, ?)', 
-              [userId, info.lastID, '预约后15分钟未签到', today, 1]);
-          }
+          stmtRes.run(userId, seatId, roomId, today, start, end, status, code, now.format('YYYY-MM-DD HH:mm:ss'), function(err) {
+            if (err) {
+              console.error('seedData 插入预约失败:', err);
+              return;
+            }
+            const newId = this.lastID;
+            
+            if (status === 'checked_in' && checkIn) {
+              db.run('UPDATE reservations SET check_in_time = ? WHERE id = ?', [checkIn, newId]);
+            }
+            
+            if (i === 2) {
+              db.run('INSERT INTO violations (user_id, reservation_id, reason, date, penalty_weeks) VALUES (?, ?, ?, ?, ?)', 
+                [userId, newId, '预约后15分钟未签到', today, 1]);
+            }
+          });
         }
         stmtRes.finalize();
 
